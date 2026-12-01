@@ -1,4 +1,4 @@
-name: Restore math metro original video quality
+name: Build fast math metro with original media
 on:
   push:
     branches: [math-metro-site]
@@ -10,25 +10,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Rebuild original-quality standalone game
+      - name: Publish lightweight page and original media separately
         run: |
           python3 - <<'PY'
-          import zipfile, json, base64, mimetypes
+          import zipfile, hashlib
           from pathlib import Path
+          dest = Path('metro-public/assets')
+          dest.mkdir(parents=True, exist_ok=True)
+          names = ['arrival.jpg','boy-board.mp4','boy-welcome.mp4','girl-board.mp4','girl-welcome.mp4','home.jpg','station1.jpg','station2.jpg','station3.jpg']
           with zipfile.ZipFile('math_metro_updated.zip') as z:
               html=z.read('index.html').decode('utf-8')
-              assets={p.split('/')[-1]: [mimetypes.guess_type(p)[0], base64.b64encode(z.read(p)).decode('ascii')] for p in z.namelist() if p.startswith('assets/') and not p.endswith('/')}
-          assert len(assets)==9 and 'const EMBED = {};' in html
-          html=html.replace('const EMBED = {};', 'const EMBED = '+json.dumps(assets,separators=(',',':'))+';',1)
-          import re
-          html, count = re.subn(r'(<head[^>]*>)', lambda m: m.group(0)+"<script>(function(){try{var u=new URL(location.href);var changed=false;Array.from(u.searchParams.keys()).forEach(function(k){if(/^utm_/i.test(k)){u.searchParams.delete(k);changed=true;}});if(changed)history.replaceState(history.state,'',u.pathname+u.search+u.hash);}catch(e){}})();</script>", html, count=1, flags=re.I)
-          assert count == 1
+              for name in names:
+                  raw=z.read('assets/'+name)
+                  (dest/name).write_bytes(raw)
+                  assert hashlib.sha256((dest/name).read_bytes()).digest()==hashlib.sha256(raw).digest()
+          assert 'const EMBED = {};' in html and '<head>' in html
+          html=html.replace('<head>', '<head>'+"<link rel=\"preload\" as=\"image\" href=\"assets/home.jpg\" fetchpriority=\"high\"><script>(function(){try{var u=new URL(location.href);var changed=false;Array.from(u.searchParams.keys()).forEach(function(k){if(/^utm_/i.test(k)){u.searchParams.delete(k);changed=true;}});if(changed)history.replaceState(history.state,'',u.pathname+u.search+u.hash);}catch(e){}})();</script><style>.stage.home{background:#e4e9f3 url(data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABsSFBcUERsXFhceHBsgKEIrKCUlKFE6PTBCYFVlZF9VXVtqeJmBanGQc1tdhbWGkJ6jq62rZ4C8ybqmx5moq6T/2wBDARweHigjKE4rK06kbl1upKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKSkpKT/wAARCAAkADADASIAAhEBAxEB/8QAGQAAAwEBAQAAAAAAAAAAAAAAAAMEAQIF/8QALRAAAgICAQIFAgUFAAAAAAAAAQIDEQAEIRIxBSJBYXETURQjMpGxJTNiofH/xAAXAQEBAQEAAAAAAAAAAAAAAAABAAID/8QAHREAAwABBQEAAAAAAAAAAAAAAAERIQISMkFRMf/aAAwDAQACEQMRAD8AE3mikkVoujzVd8/7yhD16TmKkbo/UTyD2vItjfkdFkjYrHZHTQPbH6exJK8atEAjCrVeMYux3PoF05vpL17IJIuwXa7+MbDrGOVZDKCoPIJemNHjm89JtFWq5H4FAXxnA03ifqhN8UepiMazGSMwKsYklYMe9iwO+Q+J2uw69RAAFC/bL/EGlhBeUdXlHC/e+P4GSSbSTs5liX66j0Hf/mL1KCk6OOoTAQqRDzX5rWv2zrWXxBHUNrUgPp6c+nOUJsq8SjZQFGohh2Pzj0kYlv1dPpb5mNDfDNifaQfkxrIb59K/fMh2NxifrQrGB2IN3mlrBU1Y9zgHNCiOr3JrNJqfCpN4omzOI/wyiRke26QOK+fk5JFDtDcl/EQdKuLDFRXB7Z6ZP0x5Fok2Srd8W+6hsREkjuzEkD2+cztuSWprBGT/AEwH/EfyMdAxMQvDDO5y8GWfvhZ++GGRCdtius5B5rI9b+wPdjhhi+ILkf/Z) center/100% 100% no-repeat}</style>", 1)
+          marker='<img class="bg" id="background" alt="">'
+          assert marker in html
+          html=html.replace(marker,'<img class="bg" id="background" src="assets/home.jpg" fetchpriority="high" loading="eager" alt="">',1)
+          html=html.replace('preload="auto"', 'preload="none"',1)
+          html=html.replace("if(bg){$('background').src=asset(bg);", "if(bg){const src=asset(bg);if($('background').getAttribute('src')!==src)$('background').src=src;",1)
+          assert len(html.encode('utf-8'))<30000 and 'function travel(n){stopVideo();station(n);}' in html
           Path('math-metro.html').write_text(html,encoding='utf-8')
+          print('Page bytes:',len(html.encode('utf-8')),'; verified 9 original assets')
           PY
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add math-metro.html
+          git add math-metro.html metro-public/assets
           if ! git diff --cached --quiet; then
-            git commit -m "Remove tracking parameters from metro address bar"
+            git commit -m "Load metro home first and stream original videos on demand"
             git push origin HEAD:math-metro-site
           fi
