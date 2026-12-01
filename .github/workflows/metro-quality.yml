@@ -20,12 +20,15 @@ jobs:
               assets={p.split('/')[-1]: [mimetypes.guess_type(p)[0], base64.b64encode(z.read(p)).decode('ascii')] for p in z.namelist() if p.startswith('assets/') and not p.endswith('/')}
           assert len(assets)==9 and 'const EMBED = {};' in html
           html=html.replace('const EMBED = {};', 'const EMBED = '+json.dumps(assets,separators=(',',':'))+';',1)
+          import re
+          html, count = re.subn(r'(<head\\b[^>]*>)', lambda m: m.group(0)+"<script>(function(){try{var u=new URL(location.href);var changed=false;Array.from(u.searchParams.keys()).forEach(function(k){if(/^utm_/i.test(k)){u.searchParams.delete(k);changed=true;}});if(changed)history.replaceState(history.state,'',u.pathname+u.search+u.hash);}catch(e){}})();</script>", html, count=1, flags=re.I)
+          assert count == 1
           Path('math-metro.html').write_text(html,encoding='utf-8')
           PY
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add math-metro.html
           if ! git diff --cached --quiet; then
-            git commit -m "Restore original metro video quality"
+            git commit -m "Remove tracking parameters from metro address bar"
             git push origin HEAD:math-metro-site
           fi
