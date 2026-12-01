@@ -1,0 +1,31 @@
+name: Restore math metro original video quality
+on:
+  push:
+    branches: [math-metro-site]
+    paths: ['.github/workflows/metro-quality.yml', 'math_metro_updated.zip']
+permissions:
+  contents: write
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rebuild original-quality standalone game
+        run: |
+          python3 - <<'PY'
+          import zipfile, json, base64, mimetypes
+          from pathlib import Path
+          with zipfile.ZipFile('math_metro_updated.zip') as z:
+              html=z.read('index.html').decode('utf-8')
+              assets={p.split('/')[-1]: [mimetypes.guess_type(p)[0], base64.b64encode(z.read(p)).decode('ascii')] for p in z.namelist() if p.startswith('assets/') and not p.endswith('/')}
+          assert len(assets)==9 and 'const EMBED = {};' in html
+          html=html.replace('const EMBED = {};', 'const EMBED = '+json.dumps(assets,separators=(',',':'))+';',1)
+          Path('math-metro.html').write_text(html,encoding='utf-8')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add math-metro.html
+          if ! git diff --cached --quiet; then
+            git commit -m "Restore original metro video quality"
+            git push origin HEAD:math-metro-site
+          fi
